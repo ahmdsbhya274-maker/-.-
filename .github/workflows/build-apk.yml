@@ -4,10 +4,12 @@ on:
   push:
     paths:
       - 'parts/etss.tar.gz.ad'
+      - '.github/workflows/build-apk.yml'
   workflow_dispatch:
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
   build-apk:
@@ -34,9 +36,6 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Check Flutter version
-        run: flutter --version
-
       - name: Install Android NDK and SDK 36
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
@@ -48,21 +47,24 @@ jobs:
 
       - name: Build release APK
         working-directory: ETSS
-        run: flutter build apk --release
+        run: |
+          set -o pipefail
+          flutter build apk --release 2>&1 | tee ../build.log
 
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ETSS-purple-release-apk
-          path: ETSS/build/app/outputs/flutter-apk/app-release.apk
+      - name: Report build error
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tail -n 120 build.log > err.txt 2>/dev/null || echo 'No build.log' > err.txt
+          gh issue create --title "Build log ${{ github.run_id }}" --body-file err.txt
 
       - name: Publish APK to GitHub Release
+        if: success()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cp ETSS/build/app/outputs/flutter-apk/app-release.apk ETSS-purple-release.apk
           gh release delete v1.0.0 --yes 2>/dev/null || true
           git push origin :refs/tags/v1.0.0 2>/dev/null || true
-          gh release create v1.0.0 ETSS-purple-release.apk \
-            --title "ETSS Purple APK v1.0.0" \
-            --notes "Release APK built from ETSS_purple_source."
+          gh release create v1.0.0 ETSS-purple-release.apk --title "ETSS Purple APK v1.0.0" --notes "Release APK built from ETSS_purple_source."
