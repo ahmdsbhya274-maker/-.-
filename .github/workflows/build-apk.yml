@@ -1,219 +1,105 @@
-name: Build ETSS Red APK (العباسي اتصالات)
+name: Build secure ETSS red APK
 
 on:
   push:
+    branches: [main]
     paths:
-      - '.github/workflows/build-apk.yml'
+      - "parts/etss.tar.gz.*"
+      - "parts/etss-red-v2.4-overlay.tar.gz.*"
+      - ".github/workflows/build-apk.yml"
   workflow_dispatch:
 
 permissions:
   contents: write
-  issues: write
 
 jobs:
   build-apk:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Set up Java 21
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '21'
-
-      - name: Ensure persistent signing keystore
-        run: |
-          if [ ! -f parts/etss-release.jks ]; then
-            keytool -genkeypair -v -keystore parts/etss-release.jks -alias etss -keyalg RSA -keysize 2048 -validity 10000 -storepass etss2026 -keypass etss2026 -dname 'CN=AlAbbasy, OU=ETSS, O=AlAbbasy, L=Cairo, S=Cairo, C=EG'
-            git config user.name 'github-actions[bot]'
-            git config user.email 'github-actions[bot]@users.noreply.github.com'
-            git add parts/etss-release.jks
-            git commit -m 'Save persistent Android signing keystore [skip ci]'
-            git push
-          fi
-
-      - name: Extract source code, apply Red overlay, and configure persistent signing
-        run: |
-          cat parts/etss.tar.gz.* > etss_android.tar.gz
-          tar -xzf etss_android.tar.gz
-          tar -xzf parts/red_overlay.tar.gz
-          cp parts/etss-release.jks ETSS/android/app/etss-release.jks
-          chmod +x ETSS/android/gradlew
-
-          # Copy EtssActivity.kt into standard main kotlin source directory
-          mkdir -p ETSS/android/app/src/main/kotlin/com/example/ets
-          cp ETSS/android/app/src/etss/EtssActivity.kt ETSS/android/app/src/main/kotlin/com/example/ets/EtssActivity.kt
-
-          # Fix AndroidManifest.xml (explicit com.example.ets.EtssActivity, label = العباسي اتصالات, MAIN/LAUNCHER queries)
-          cat << 'EOF' > ETSS/android/app/src/main/AndroidManifest.xml
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
-              <application
-                  android:label="العباسي اتصالات"
-                  android:name="${applicationName}"
-                  android:icon="@mipmap/ic_launcher"
-                  android:allowBackup="false"
-                  android:fullBackupContent="false">
-                  <activity
-                      android:name="com.example.ets.EtssActivity"
-                      android:exported="true"
-                      android:launchMode="singleTop"
-                      android:taskAffinity=""
-                      android:theme="@style/LaunchTheme"
-                      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
-                      android:hardwareAccelerated="true"
-                      android:windowSoftInputMode="adjustResize">
-                      <meta-data
-                        android:name="io.flutter.embedding.android.NormalTheme"
-                        android:resource="@style/NormalTheme"
-                        />
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN"/>
-                          <category android:name="android.intent.category.LAUNCHER"/>
-                      </intent-filter>
-                  </activity>
-                  <meta-data
-                      android:name="flutterEmbedding"
-                      android:value="2" />
-              </application>
-              <queries>
-                  <intent>
-                      <action android:name="android.intent.action.PROCESS_TEXT"/>
-                      <data android:mimeType="text/plain"/>
-                  </intent>
-                  <intent>
-                      <action android:name="android.intent.action.MAIN"/>
-                      <category android:name="android.intent.category.LAUNCHER"/>
-                  </intent>
-              </queries>
-          </manifest>
-          EOF
-
-          # Bump AGP to 9.1.1 in settings.gradle.kts
-          sed -i 's/"9.1.0"/"9.1.1"/g' ETSS/android/settings.gradle.kts
-
-          # Enable newDsl in gradle.properties for AGP 9.1
-          sed -i '/android.newDsl=false/d' ETSS/android/gradle.properties
-
-          # Update android/build.gradle.kts to use LibraryExtension
-          cat << 'EOF' > ETSS/android/build.gradle.kts
-          allprojects {
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-          }
-          val newBuildDir: Directory = rootProject.layout.buildDirectory.dir("../../build").get()
-          rootProject.layout.buildDirectory.value(newBuildDir)
-          subprojects {
-              val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
-              project.layout.buildDirectory.value(newSubprojectBuildDir)
-          }
-          subprojects {
-              project.evaluationDependsOn(":app")
-          }
-          subprojects {
-              if (project.name != "app") {
-                  afterEvaluate {
-                      extensions.findByType<com.android.build.api.dsl.LibraryExtension>()?.apply {
-                          compileSdk = 36
-                      }
-                  }
-              }
-          }
-          tasks.register<Delete>("clean") {
-              delete(rootProject.layout.buildDirectory)
-          }
-          EOF
-
-          # Update android/app/build.gradle.kts with persistent keystore & versionCode=2
-          cat << 'EOF' > ETSS/android/app/build.gradle.kts
-          plugins {
-              id("com.android.application")
-              id("kotlin-android")
-              id("dev.flutter.flutter-gradle-plugin")
-          }
-          android {
-              namespace = "com.example.ets"
-              compileSdk = flutter.compileSdkVersion
-              ndkVersion = "28.2.13676358"
-              compileOptions {
-                  sourceCompatibility = JavaVersion.VERSION_11
-                  targetCompatibility = JavaVersion.VERSION_11
-              }
-              defaultConfig {
-                  applicationId = "com.example.ets2"
-                  minSdk = flutter.minSdkVersion
-                  targetSdk = flutter.targetSdkVersion
-                  versionCode = 2
-                  versionName = "1.1.0"
-              }
-              signingConfigs {
-                  create("persistent") {
-                      storeFile = file("etss-release.jks")
-                      storePassword = "etss2026"
-                      keyAlias = "etss"
-                      keyPassword = "etss2026"
-                  }
-              }
-              buildTypes {
-                  release {
-                      signingConfig = signingConfigs.getByName("persistent")
-                  }
-              }
-          }
-          kotlin {
-              compilerOptions {
-                  jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
-              }
-          }
-          flutter {
-              source = "../.."
-          }
-          EOF
+          distribution: temurin
+          java-version: "21"
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: 'stable'
+          channel: stable
           cache: true
 
-      - name: Install Android NDK and SDK 36
+      - name: Install Android SDK components
         run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;28.2.13676358" "platforms;android-36" "build-tools;36.0.0"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
 
-      - name: Get Flutter packages
+      - name: Extract source and install the signing key
+        env:
+          ETSS_KEYSTORE_B64: ${{ secrets.ETSS_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          test -n "$ETSS_KEYSTORE_B64"
+          cat parts/etss.tar.gz.* > /tmp/etss-base-source.tar.gz
+          tar -xzf /tmp/etss-base-source.tar.gz
+          cat parts/etss-red-v2.4-overlay.tar.gz.* > /tmp/etss-red-overlay.tar.gz
+          tar -xzf /tmp/etss-red-overlay.tar.gz
+          test -f ETSS/pubspec.yaml
+          printf '%s' "$ETSS_KEYSTORE_B64" | base64 --decode > ETSS/android/app/etss-release.p12
+          chmod 600 ETSS/android/app/etss-release.p12
+
+      - name: Format and resolve Flutter packages
         working-directory: ETSS
-        run: flutter pub get
+        run: |
+          dart format lib/feature/home/presentation/homeScreen.dart \
+            lib/feature/home/presentation/local_assistant_screen.dart
+          flutter pub get
 
       - name: Build release APK
         working-directory: ETSS
+        env:
+          ETSS_STORE_PASSWORD: ${{ secrets.ETSS_STORE_PASSWORD }}
+          ETSS_KEY_PASSWORD: ${{ secrets.ETSS_KEY_PASSWORD }}
+          ETSS_KEY_ALIAS: ${{ secrets.ETSS_KEY_ALIAS }}
         run: |
-          set -o pipefail
-          flutter build apk --release --android-skip-build-dependency-validation 2>&1 | tee ../build.log
+          set -euo pipefail
+          test -n "$ETSS_STORE_PASSWORD"
+          test -n "$ETSS_KEY_PASSWORD"
+          test -n "$ETSS_KEY_ALIAS"
+          flutter build apk --release --android-skip-build-dependency-validation
 
-      - name: Verify EtssActivity is compiled in classes.dex
+      - name: Verify package and signature
         run: |
-          unzip -p ETSS/build/app/outputs/flutter-apk/app-release.apk classes.dex | strings | grep -i EtssActivity | head -n 5
-          unzip -p ETSS/build/app/outputs/flutter-apk/app-release.apk classes.dex | strings | grep -q EtssActivity
+          set -euo pipefail
+          apk="ETSS/build/app/outputs/flutter-apk/app-release.apk"
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" \
+            | grep -E "package: name='com.example.ets2'|versionName='2.4.0'"
+          unzip -p "$apk" classes.dex | strings | grep -q EtssActivity
+          sha256sum "$apk"
 
-      - name: Report build error
-        if: failure()
+      - name: Package source without signing material
+        run: |
+          set -euo pipefail
+          rm -f ETSS/android/app/etss-release.p12
+          zip -qr ETSS-v2.4.0-red-source.zip ETSS
+          if unzip -l ETSS-v2.4.0-red-source.zip \
+            | grep -E '\.(p12|jks|keystore)$'; then
+            echo "Signing material found in source archive."
+            exit 1
+          fi
+
+      - name: Publish APK and source archive
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          tail -n 120 build.log > err.txt 2>/dev/null || echo 'No build.log' > err.txt
-          gh issue create --title "Build log ${{ github.run_id }}" --body-file err.txt
-
-      - name: Publish APK to GitHub Release
-        if: success()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
+          set -euo pipefail
           cp ETSS/build/app/outputs/flutter-apk/app-release.apk app-release.apk
-          gh release delete v2.3.0-red --yes 2>/dev/null || true
-          git push origin :refs/tags/v2.3.0-red 2>/dev/null || true
-          gh release create v2.3.0-red app-release.apk --title "العباسي اتصالات (Red) APK v2.3.0" --notes "Persistent signing key, WhatsApp overdue reminder queue, interactive icons & default Etisalat logo."
+          gh release create v2.4.0-red \
+            app-release.apk ETSS-v2.4.0-red-source.zip \
+            --title "العباسي اتصالات (Red) APK v2.4.0" \
+            --notes "Includes the WhatsApp reminder queue, in-app alert bell, local Arabic assistant, and updated interactive dashboard. The assistant works with on-device data and does not send customer data to an external AI service. This release uses a rotated signing key."
