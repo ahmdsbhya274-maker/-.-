@@ -18,13 +18,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract source code and fix Android manifest & EtssActivity
+      - name: Extract source code and configure Android build (no R8 minify)
         run: |
           cat parts/etss.tar.gz.* > etss_android.tar.gz
           tar -xzf etss_android.tar.gz
           chmod +x ETSS/android/gradlew
 
-          # Copy EtssActivity.kt into standard main kotlin source directory so it is always compiled
+          # Copy EtssActivity.kt into standard main kotlin source directory
           mkdir -p ETSS/android/app/src/main/kotlin/com/example/ets
           cp ETSS/android/app/src/etss/EtssActivity.kt ETSS/android/app/src/main/kotlin/com/example/ets/EtssActivity.kt
 
@@ -72,8 +72,9 @@ jobs:
           # Bump AGP to 9.1.1 in settings.gradle.kts
           sed -i 's/"9.1.0"/"9.1.1"/g' ETSS/android/settings.gradle.kts
 
-          # Enable newDsl in gradle.properties for AGP 9.1
+          # Enable newDsl in gradle.properties for AGP 9.1 and disable R8 full mode
           sed -i '/android.newDsl=false/d' ETSS/android/gradle.properties
+          echo 'android.enableR8.fullMode=false' >> ETSS/android/gradle.properties
 
           # Update android/build.gradle.kts to use LibraryExtension
           cat << 'EOF' > ETSS/android/build.gradle.kts
@@ -106,7 +107,7 @@ jobs:
           }
           EOF
 
-          # Update android/app/build.gradle.kts for AGP 9.1 / Gradle 9.7 DSL
+          # Update android/app/build.gradle.kts with isMinifyEnabled=false and isShrinkResources=false
           cat << 'EOF' > ETSS/android/app/build.gradle.kts
           plugins {
               id("com.android.application")
@@ -131,6 +132,8 @@ jobs:
               buildTypes {
                   release {
                       signingConfig = signingConfigs.getByName("debug")
+                      isMinifyEnabled = false
+                      isShrinkResources = false
                   }
               }
           }
@@ -190,6 +193,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cp ETSS/build/app/outputs/flutter-apk/app-release.apk app-release.apk
-          gh release delete v1.0.2 --yes 2>/dev/null || true
-          git push origin :refs/tags/v1.0.2 2>/dev/null || true
-          gh release create v1.0.2 app-release.apk --title "ETSS Purple APK v1.0.2 (العباسي وي)" --notes "App label updated to العباسي وي."
+          gh release delete v1.0.3 --yes 2>/dev/null || true
+          git push origin :refs/tags/v1.0.3 2>/dev/null || true
+          gh release create v1.0.3 app-release.apk --title "ETSS Purple APK v1.0.3 (العباسي وي - بدون R8)" --notes "Disabled R8 minification/resource shrinking to prevent plugin startup crash."
