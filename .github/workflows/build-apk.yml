@@ -1,9 +1,8 @@
-name: Build ETSS Purple APK
+name: Build ETSS Red APK (العباسي اتصالات)
 
 on:
   push:
     paths:
-      - 'parts/etss.tar.gz.ad'
       - '.github/workflows/build-apk.yml'
   workflow_dispatch:
 
@@ -18,22 +17,23 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract source code and configure Android build (no R8 minify)
+      - name: Extract source code, apply Red overlay, and fix Android config
         run: |
           cat parts/etss.tar.gz.* > etss_android.tar.gz
           tar -xzf etss_android.tar.gz
+          tar -xzf parts/red_overlay.tar.gz
           chmod +x ETSS/android/gradlew
 
           # Copy EtssActivity.kt into standard main kotlin source directory
           mkdir -p ETSS/android/app/src/main/kotlin/com/example/ets
           cp ETSS/android/app/src/etss/EtssActivity.kt ETSS/android/app/src/main/kotlin/com/example/ets/EtssActivity.kt
 
-          # Fix AndroidManifest.xml (stray '>', explicit com.example.ets.EtssActivity, label = العباسي وي)
+          # Fix AndroidManifest.xml (stray '>', explicit com.example.ets.EtssActivity, label = العباسي اتصالات)
           cat << 'EOF' > ETSS/android/app/src/main/AndroidManifest.xml
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
               <application
-                  android:label="العباسي وي"
+                  android:label="العباسي اتصالات"
                   android:name="${applicationName}"
                   android:icon="@mipmap/ic_launcher"
                   android:allowBackup="false"
@@ -72,9 +72,8 @@ jobs:
           # Bump AGP to 9.1.1 in settings.gradle.kts
           sed -i 's/"9.1.0"/"9.1.1"/g' ETSS/android/settings.gradle.kts
 
-          # Enable newDsl in gradle.properties for AGP 9.1 and disable R8 full mode
+          # Enable newDsl in gradle.properties for AGP 9.1
           sed -i '/android.newDsl=false/d' ETSS/android/gradle.properties
-          echo 'android.enableR8.fullMode=false' >> ETSS/android/gradle.properties
 
           # Update android/build.gradle.kts to use LibraryExtension
           cat << 'EOF' > ETSS/android/build.gradle.kts
@@ -107,7 +106,7 @@ jobs:
           }
           EOF
 
-          # Update android/app/build.gradle.kts with isMinifyEnabled=false and isShrinkResources=false
+          # Update android/app/build.gradle.kts (applicationId = com.example.ets2, separate from purple)
           cat << 'EOF' > ETSS/android/app/build.gradle.kts
           plugins {
               id("com.android.application")
@@ -123,7 +122,7 @@ jobs:
                   targetCompatibility = JavaVersion.VERSION_11
               }
               defaultConfig {
-                  applicationId = "com.example.ets2.purple"
+                  applicationId = "com.example.ets2"
                   minSdk = flutter.minSdkVersion
                   targetSdk = flutter.targetSdkVersion
                   versionCode = flutter.versionCode
@@ -132,8 +131,6 @@ jobs:
               buildTypes {
                   release {
                       signingConfig = signingConfigs.getByName("debug")
-                      isMinifyEnabled = false
-                      isShrinkResources = false
                   }
               }
           }
@@ -193,6 +190,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cp ETSS/build/app/outputs/flutter-apk/app-release.apk app-release.apk
-          gh release delete v1.0.3 --yes 2>/dev/null || true
-          git push origin :refs/tags/v1.0.3 2>/dev/null || true
-          gh release create v1.0.3 app-release.apk --title "ETSS Purple APK v1.0.3 (العباسي وي - بدون R8)" --notes "Disabled R8 minification/resource shrinking to prevent plugin startup crash."
+          gh release delete v2.0.0-red --yes 2>/dev/null || true
+          git push origin :refs/tags/v2.0.0-red 2>/dev/null || true
+          gh release create v2.0.0-red app-release.apk --title "العباسي اتصالات (Red) APK v2.0.0" --notes "Red edition (com.example.ets2) with haptic press feedback and verified EtssActivity."
