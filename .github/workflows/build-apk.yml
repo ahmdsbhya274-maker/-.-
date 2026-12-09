@@ -18,11 +18,91 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract source code
+      - name: Extract source code and patch Gradle for AGP 9.1
         run: |
           cat parts/etss.tar.gz.* > etss_android.tar.gz
           tar -xzf etss_android.tar.gz
           chmod +x ETSS/android/gradlew
+
+          # Bump AGP to 9.1.1 in settings.gradle.kts
+          sed -i 's/"9.1.0"/"9.1.1"/g' ETSS/android/settings.gradle.kts
+
+          # Enable newDsl in gradle.properties for AGP 9.1
+          sed -i '/android.newDsl=false/d' ETSS/android/gradle.properties
+
+          # Update android/build.gradle.kts to use LibraryExtension
+          cat << 'EOF' > ETSS/android/build.gradle.kts
+          allprojects {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          val newBuildDir: Directory = rootProject.layout.buildDirectory.dir("../../build").get()
+          rootProject.layout.buildDirectory.value(newBuildDir)
+          subprojects {
+              val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
+              project.layout.buildDirectory.value(newSubprojectBuildDir)
+          }
+          subprojects {
+              project.evaluationDependsOn(":app")
+          }
+          subprojects {
+              if (project.name != "app") {
+                  afterEvaluate {
+                      extensions.findByType<com.android.build.api.dsl.LibraryExtension>()?.apply {
+                          compileSdk = 36
+                      }
+                  }
+              }
+          }
+          tasks.register<Delete>("clean") {
+              delete(rootProject.layout.buildDirectory)
+          }
+          EOF
+
+          # Update android/app/build.gradle.kts for AGP 9.1 / Gradle 9.7 DSL
+          cat << 'EOF' > ETSS/android/app/build.gradle.kts
+          plugins {
+              id("com.android.application")
+              id("kotlin-android")
+              id("dev.flutter.flutter-gradle-plugin")
+          }
+          android {
+              namespace = "com.example.ets2"
+              compileSdk = flutter.compileSdkVersion
+              ndkVersion = "28.2.13676358"
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_11
+                  targetCompatibility = JavaVersion.VERSION_11
+              }
+              defaultConfig {
+                  applicationId = "com.example.ets2.purple"
+                  minSdk = flutter.minSdkVersion
+                  targetSdk = flutter.targetSdkVersion
+                  versionCode = flutter.versionCode
+                  versionName = flutter.versionName
+              }
+              sourceSets {
+                  getByName("main") {
+                      java.directories.add("src/etss")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig = signingConfigs.getByName("debug")
+                  }
+              }
+          }
+          kotlin {
+              compilerOptions {
+                  jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
+              }
+          }
+          flutter {
+              source = "../.."
+          }
+          EOF
 
       - name: Set up Java 21
         uses: actions/setup-java@v4
