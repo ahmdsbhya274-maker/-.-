@@ -1,0 +1,68 @@
+name: Build ETSS Purple APK
+
+on:
+  push:
+    paths:
+      - 'parts/etss.tar.gz.ad'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract source code
+        run: |
+          cat parts/etss.tar.gz.* > etss_android.tar.gz
+          tar -xzf etss_android.tar.gz
+          chmod +x ETSS/android/gradlew
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Check Flutter version
+        run: flutter --version
+
+      - name: Install Android NDK and SDK 36
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;28.2.13676358" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Get Flutter packages
+        working-directory: ETSS
+        run: flutter pub get
+
+      - name: Build release APK
+        working-directory: ETSS
+        run: flutter build apk --release
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ETSS-purple-release-apk
+          path: ETSS/build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Publish APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp ETSS/build/app/outputs/flutter-apk/app-release.apk ETSS-purple-release.apk
+          gh release delete v1.0.0 --yes 2>/dev/null || true
+          git push origin :refs/tags/v1.0.0 2>/dev/null || true
+          gh release create v1.0.0 ETSS-purple-release.apk \
+            --title "ETSS Purple APK v1.0.0" \
+            --notes "Release APK built from ETSS_purple_source."
