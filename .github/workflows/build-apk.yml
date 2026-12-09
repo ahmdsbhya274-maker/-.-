@@ -18,11 +18,56 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract source code and patch Gradle for AGP 9.1
+      - name: Extract source code and fix Android manifest & EtssActivity
         run: |
           cat parts/etss.tar.gz.* > etss_android.tar.gz
           tar -xzf etss_android.tar.gz
           chmod +x ETSS/android/gradlew
+
+          # Copy EtssActivity.kt into standard main kotlin source directory so it is always compiled
+          mkdir -p ETSS/android/app/src/main/kotlin/com/example/ets
+          cp ETSS/android/app/src/etss/EtssActivity.kt ETSS/android/app/src/main/kotlin/com/example/ets/EtssActivity.kt
+
+          # Fix AndroidManifest.xml (stray '>' and explicit com.example.ets.EtssActivity)
+          cat << 'EOF' > ETSS/android/app/src/main/AndroidManifest.xml
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+              <application
+                  android:label="العباسي اتصالات بنفسجي"
+                  android:name="${applicationName}"
+                  android:icon="@mipmap/ic_launcher"
+                  android:allowBackup="false"
+                  android:fullBackupContent="false">
+                  <activity
+                      android:name="com.example.ets.EtssActivity"
+                      android:exported="true"
+                      android:launchMode="singleTop"
+                      android:taskAffinity=""
+                      android:theme="@style/LaunchTheme"
+                      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+                      android:hardwareAccelerated="true"
+                      android:windowSoftInputMode="adjustResize">
+                      <meta-data
+                        android:name="io.flutter.embedding.android.NormalTheme"
+                        android:resource="@style/NormalTheme"
+                        />
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+                  <meta-data
+                      android:name="flutterEmbedding"
+                      android:value="2" />
+              </application>
+              <queries>
+                  <intent>
+                      <action android:name="android.intent.action.PROCESS_TEXT"/>
+                      <data android:mimeType="text/plain"/>
+                  </intent>
+              </queries>
+          </manifest>
+          EOF
 
           # Bump AGP to 9.1.1 in settings.gradle.kts
           sed -i 's/"9.1.0"/"9.1.1"/g' ETSS/android/settings.gradle.kts
@@ -69,7 +114,7 @@ jobs:
               id("dev.flutter.flutter-gradle-plugin")
           }
           android {
-              namespace = "com.example.ets2"
+              namespace = "com.example.ets"
               compileSdk = flutter.compileSdkVersion
               ndkVersion = "28.2.13676358"
               compileOptions {
@@ -82,11 +127,6 @@ jobs:
                   targetSdk = flutter.targetSdkVersion
                   versionCode = flutter.versionCode
                   versionName = flutter.versionName
-              }
-              sourceSets {
-                  getByName("main") {
-                      java.directories.add("src/etss")
-                  }
               }
               buildTypes {
                   release {
@@ -131,6 +171,11 @@ jobs:
           set -o pipefail
           flutter build apk --release --android-skip-build-dependency-validation 2>&1 | tee ../build.log
 
+      - name: Verify EtssActivity is compiled in classes.dex
+        run: |
+          unzip -p ETSS/build/app/outputs/flutter-apk/app-release.apk classes.dex | strings | grep -i EtssActivity | head -n 5
+          unzip -p ETSS/build/app/outputs/flutter-apk/app-release.apk classes.dex | strings | grep -q EtssActivity
+
       - name: Report build error
         if: failure()
         env:
@@ -144,7 +189,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp ETSS/build/app/outputs/flutter-apk/app-release.apk ETSS-purple-release.apk
-          gh release delete v1.0.0 --yes 2>/dev/null || true
-          git push origin :refs/tags/v1.0.0 2>/dev/null || true
-          gh release create v1.0.0 ETSS-purple-release.apk --title "ETSS Purple APK v1.0.0" --notes "Release APK built from ETSS_purple_source."
+          cp ETSS/build/app/outputs/flutter-apk/app-release.apk app-release.apk
+          gh release delete v1.0.1 --yes 2>/dev/null || true
+          git push origin :refs/tags/v1.0.1 2>/dev/null || true
+          gh release create v1.0.1 app-release.apk --title "ETSS Purple APK v1.0.1" --notes "Fixed EtssActivity package & AndroidManifest.xml."
