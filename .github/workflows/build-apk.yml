@@ -48,6 +48,9 @@ jobs:
           cat parts/etss-red-v2.4-overlay.tar.gz.* > /tmp/etss-red-overlay.tar.gz
           tar -xzf /tmp/etss-red-overlay.tar.gz
           test -f ETSS/pubspec.yaml
+          mkdir -p ETSS/android/app/src/main/kotlin/com/example/ets
+          cp ETSS/android/app/src/etss/EtssActivity.kt \
+            ETSS/android/app/src/main/kotlin/com/example/ets/EtssActivity.kt
           printf '%s' "$ETSS_KEYSTORE_B64" | base64 --decode > ETSS/android/app/etss-release.p12
           chmod 600 ETSS/android/app/etss-release.p12
 
