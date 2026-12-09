@@ -28,12 +28,12 @@ jobs:
           mkdir -p ETSS/android/app/src/main/kotlin/com/example/ets
           cp ETSS/android/app/src/etss/EtssActivity.kt ETSS/android/app/src/main/kotlin/com/example/ets/EtssActivity.kt
 
-          # Fix AndroidManifest.xml (stray '>' and explicit com.example.ets.EtssActivity)
+          # Fix AndroidManifest.xml (stray '>', explicit com.example.ets.EtssActivity, label = العباسي وي)
           cat << 'EOF' > ETSS/android/app/src/main/AndroidManifest.xml
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
               <application
-                  android:label="العباسي اتصالات بنفسجي"
+                  android:label="العباسي وي"
                   android:name="${applicationName}"
                   android:icon="@mipmap/ic_launcher"
                   android:allowBackup="false"
@@ -190,6 +190,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cp ETSS/build/app/outputs/flutter-apk/app-release.apk app-release.apk
-          gh release delete v1.0.1 --yes 2>/dev/null || true
-          git push origin :refs/tags/v1.0.1 2>/dev/null || true
-          gh release create v1.0.1 app-release.apk --title "ETSS Purple APK v1.0.1" --notes "Fixed EtssActivity package & AndroidManifest.xml."
+          gh release delete v1.0.2 --yes 2>/dev/null || true
+          git push origin :refs/tags/v1.0.2 2>/dev/null || true
+          gh release create v1.0.2 app-release.apk --title "ETSS Purple APK v1.0.2 (العباسي وي)" --notes "App label updated to العباسي وي."
