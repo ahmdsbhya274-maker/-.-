@@ -65,6 +65,10 @@ jobs:
                       <action android:name="android.intent.action.PROCESS_TEXT"/>
                       <data android:mimeType="text/plain"/>
                   </intent>
+                  <intent>
+                      <action android:name="android.intent.action.MAIN"/>
+                      <category android:name="android.intent.category.LAUNCHER"/>
+                  </intent>
               </queries>
           </manifest>
           EOF
@@ -190,6 +194,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cp ETSS/build/app/outputs/flutter-apk/app-release.apk app-release.apk
-          gh release delete v2.0.1-red --yes 2>/dev/null || true
-          git push origin :refs/tags/v2.0.1-red 2>/dev/null || true
-          gh release create v2.0.1-red app-release.apk --title "العباسي اتصالات (Red) APK v2.0.1" --notes "Red edition (com.example.ets2) with haptic press feedback and verified EtssActivity."
+          gh release delete v2.1.0-red --yes 2>/dev/null || true
+          git push origin :refs/tags/v2.1.0-red 2>/dev/null || true
+          gh release create v2.1.0-red app-release.apk --title "العباسي اتصالات (Red) APK v2.1.0" --notes "Red edition (com.example.ets2) with haptic press feedback and verified EtssActivity."
