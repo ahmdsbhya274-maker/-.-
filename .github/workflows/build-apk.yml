@@ -194,6 +194,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cp ETSS/build/app/outputs/flutter-apk/app-release.apk app-release.apk
-          gh release delete v2.1.0-red --yes 2>/dev/null || true
-          git push origin :refs/tags/v2.1.0-red 2>/dev/null || true
-          gh release create v2.1.0-red app-release.apk --title "العباسي اتصالات (Red) APK v2.1.0" --notes "Red edition (com.example.ets2) with haptic press feedback and verified EtssActivity."
+          gh release delete v2.2.0-red --yes 2>/dev/null || true
+          git push origin :refs/tags/v2.2.0-red 2>/dev/null || true
+          gh release create v2.2.0-red app-release.apk --title "العباسي اتصالات (Red) APK v2.2.0" --notes "Red edition (com.example.ets2) with haptic press feedback and verified EtssActivity."
