@@ -1,0 +1,144 @@
+name: Build ETSS purple APK with v2.4 features
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "parts/etss.tar.gz.*"
+      - "parts/etss-red-v2.4-overlay.tar.gz.*"
+      - ".github/workflows/build-purple-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-purple-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Android SDK components
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+
+      - name: Assemble updated purple source and signing key
+        env:
+          ETSS_KEYSTORE_B64: ${{ secrets.ETSS_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          test -n "$ETSS_KEYSTORE_B64"
+          mkdir -p /tmp/etss-purple-base
+          cat parts/etss.tar.gz.* > /tmp/etss-base-source.tar.gz
+          tar -xzf /tmp/etss-base-source.tar.gz -C /tmp/etss-purple-base
+          cp -a /tmp/etss-purple-base/ETSS ETSS
+          cat parts/etss-red-v2.4-overlay.tar.gz.* > /tmp/etss-red-overlay.tar.gz
+          tar -xzf /tmp/etss-red-overlay.tar.gz
+          cp -a ETSS ETSS-purple
+
+          # Preserve the purple visual identity while keeping the red release's
+          # updated screens, features, data flows, and local assistant.
+          cp /tmp/etss-purple-base/ETSS/lib/core/theme/app_colors.dart \
+            ETSS-purple/lib/core/theme/app_colors.dart
+          cp /tmp/etss-purple-base/ETSS/lib/core/theme/app_tokens.dart \
+            ETSS-purple/lib/core/theme/app_tokens.dart
+          cp /tmp/etss-purple-base/ETSS/lib/core/service/accent_color_service.dart \
+            ETSS-purple/lib/core/service/accent_color_service.dart
+          cp /tmp/etss-purple-base/ETSS/assets/images/icon.jpg \
+            ETSS-purple/assets/images/icon.jpg
+          cp -a /tmp/etss-purple-base/ETSS/assets/images/home_cards/. \
+            ETSS-purple/assets/images/home_cards/
+          for src in /tmp/etss-purple-base/ETSS/android/app/src/main/res/drawable-*/ic_launcher_foreground.png; do
+            resdir="$(basename "$(dirname "$src")")"
+            cp "$src" "ETSS-purple/android/app/src/main/res/$resdir/"
+          done
+          for src in /tmp/etss-purple-base/ETSS/android/app/src/main/res/mipmap-*/ic_launcher.png; do
+            resdir="$(basename "$(dirname "$src")")"
+            cp "$src" "ETSS-purple/android/app/src/main/res/$resdir/"
+          done
+
+          sed -i 's/applicationId = "com.example.ets2"/applicationId = "com.example.ets2.purple"/' \
+            ETSS-purple/android/app/build.gradle.kts
+          sed -i 's/android:label="العباسي اتصالات"/android:label="العباسي اتصالات بنفسجي"/' \
+            ETSS-purple/android/app/src/main/AndroidManifest.xml
+          sed -i 's/The red release package/The purple release package/' \
+            ETSS-purple/BUILDING.md
+          sed -i 's/com.example.ets2`/com.example.ets2.purple`/' \
+            ETSS-purple/BUILDING.md
+
+          mkdir -p ETSS-purple/android/app/src/main/kotlin/com/example/ets
+          cp ETSS-purple/android/app/src/etss/EtssActivity.kt \
+            ETSS-purple/android/app/src/main/kotlin/com/example/ets/EtssActivity.kt
+          printf '%s' "$ETSS_KEYSTORE_B64" | base64 --decode \
+            > ETSS-purple/android/app/etss-release.p12
+          chmod 600 ETSS-purple/android/app/etss-release.p12
+
+      - name: Format and resolve Flutter packages
+        working-directory: ETSS-purple
+        run: |
+          dart format lib/feature/home/presentation/homeScreen.dart \
+            lib/feature/home/presentation/local_assistant_screen.dart
+          flutter pub get
+
+      - name: Build purple release APK
+        working-directory: ETSS-purple
+        env:
+          ETSS_STORE_PASSWORD: ${{ secrets.ETSS_STORE_PASSWORD }}
+          ETSS_KEY_PASSWORD: ${{ secrets.ETSS_KEY_PASSWORD }}
+          ETSS_KEY_ALIAS: ${{ secrets.ETSS_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          test -n "$ETSS_STORE_PASSWORD"
+          test -n "$ETSS_KEY_PASSWORD"
+          test -n "$ETSS_KEY_ALIAS"
+          flutter build apk --release --android-skip-build-dependency-validation
+
+      - name: Verify purple package and signature
+        run: |
+          set -euo pipefail
+          apk="ETSS-purple/build/app/outputs/flutter-apk/app-release.apk"
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" \
+            | grep -E "package: name='com.example.ets2.purple'|versionName='2.4.0'"
+          unzip -p "$apk" classes.dex | strings | grep -q EtssActivity
+          sha256sum "$apk"
+
+      - name: Package updated purple source without build output or key
+        run: |
+          set -euo pipefail
+          rm -f ETSS-purple/android/app/etss-release.p12
+          zip -qr ETSS-v2.4.0-purple-source.zip ETSS-purple \
+            -x "ETSS-purple/build/*" "ETSS-purple/.dart_tool/*" \
+              "ETSS-purple/android/.gradle/*" "ETSS-purple/android/local.properties"
+          if unzip -l ETSS-v2.4.0-purple-source.zip \
+            | grep -E '\.(p12|jks|keystore)$'; then
+            echo "Signing material found in source archive."
+            exit 1
+          fi
+
+      - name: Publish purple APK and source archive
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cp ETSS-purple/build/app/outputs/flutter-apk/app-release.apk app-release-purple.apk
+          gh release create v2.4.0-purple \
+            app-release-purple.apk ETSS-v2.4.0-purple-source.zip \
+            --title "العباسي اتصالات (Purple) APK v2.4.0" \
+            --notes "Purple package with the same v2.4.0 features as the red release: WhatsApp reminder queue, in-app alerts, local Arabic assistant, updated dashboard, and purple visuals. No signing key is included in the source archive."
