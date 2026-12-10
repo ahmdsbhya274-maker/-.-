@@ -45,6 +45,7 @@ jobs:
           cat parts/etss-v2.6.0-multiarch-source.zip.* \
             > /tmp/etss-v2.6.0-multiarch-source.zip
           unzip -q /tmp/etss-v2.6.0-multiarch-source.zip -d .
+          chmod +x ETSS/android/gradlew
           test -f ETSS/pubspec.yaml
           printf '%s' "$ETSS_KEYSTORE_B64" | base64 --decode \
             > ETSS/android/app/etss-release.p12
