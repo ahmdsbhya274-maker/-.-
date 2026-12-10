@@ -1,0 +1,122 @@
+name: Build ETSS Purple v2.6 universal mobile APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "parts/etss-v2.6.0-purple-source.zip.*"
+      - ".github/workflows/build-purple-v2.6.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-purple:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Android SDK components
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+
+      - name: Extract purple source and install signing key
+        env:
+          ETSS_KEYSTORE_B64: ${{ secrets.ETSS_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          test -n "$ETSS_KEYSTORE_B64"
+          cat parts/etss-v2.6.0-purple-source.zip.* \
+            > /tmp/etss-v2.6.0-purple-source.zip
+          unzip -q /tmp/etss-v2.6.0-purple-source.zip -d .
+          chmod +x ETSS/android/gradlew
+          mkdir -p ETSS/android/app/src/main/kotlin/com/example/ets
+          cp ETSS/android/app/src/etss/EtssActivity.kt \
+            ETSS/android/app/src/main/kotlin/com/example/ets/EtssActivity.kt
+          test -f ETSS/pubspec.yaml
+          printf '%s' "$ETSS_KEYSTORE_B64" | base64 --decode \
+            > ETSS/android/app/etss-release.p12
+          chmod 600 ETSS/android/app/etss-release.p12
+
+      - name: Write temporary signing properties
+        env:
+          ETSS_STORE_PASSWORD: ${{ secrets.ETSS_STORE_PASSWORD }}
+          ETSS_KEY_PASSWORD: ${{ secrets.ETSS_KEY_PASSWORD }}
+          ETSS_KEY_ALIAS: ${{ secrets.ETSS_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          test -n "$ETSS_STORE_PASSWORD"
+          test -n "$ETSS_KEY_PASSWORD"
+          test -n "$ETSS_KEY_ALIAS"
+          printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\n' \
+            "$ETSS_STORE_PASSWORD" "$ETSS_KEY_PASSWORD" "$ETSS_KEY_ALIAS" \
+            > ETSS/android/app/keystore.properties
+          chmod 600 ETSS/android/app/keystore.properties
+
+      - name: Resolve Flutter packages
+        working-directory: ETSS
+        run: flutter pub get
+
+      - name: Build universal purple APK
+        working-directory: ETSS
+        run: |
+          set -euo pipefail
+          flutter build apk --release \
+            --target-platform android-arm,android-arm64
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            ../app-universal-release-purple.apk
+
+      - name: Verify package, signature, and ABI contents
+        run: |
+          set -euo pipefail
+          apk="app-universal-release-purple.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" \
+            | grep -E "package: name='com.example.ets2.purple'|versionName='2.6.0'"
+          for abi in armeabi-v7a arm64-v8a; do
+            unzip -Z1 "$apk" | grep -q "^lib/$abi/"
+          done
+          sha256sum "$apk"
+
+      - name: Package clean purple source
+        run: |
+          set -euo pipefail
+          rm -f ETSS/android/app/etss-release.p12
+          rm -f ETSS/android/app/keystore.properties
+          zip -qr ETSS-v2.6.0-purple-multiarch-source.zip ETSS \
+            -x "ETSS/build/*" "ETSS/.dart_tool/*" \
+              "ETSS/android/.gradle/*" "ETSS/android/local.properties" \
+              "ETSS/android/app/build.gradle.kts.bak"
+          if unzip -l ETSS-v2.6.0-purple-multiarch-source.zip \
+            | grep -E '\.(p12|jks|keystore)$|keystore\.properties'; then
+            echo "Signing material found in source archive."
+            exit 1
+          fi
+
+      - name: Publish universal purple APK and source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          sha256sum app-universal-release-purple.apk > checksums-purple.txt
+          gh release create v2.6.0-purple-multiarch \
+            app-universal-release-purple.apk \
+            ETSS-v2.6.0-purple-multiarch-source.zip checksums-purple.txt \
+            --title "العباسي اتصالات (Purple) v2.6.0 — ARM32 + ARM64" \
+            --notes "One signed universal Android APK for armeabi-v7a (32-bit ARM) and arm64-v8a (64-bit ARM). Package ID: com.example.ets2.purple. Signature and both ABI contents were verified. The source archive excludes signing material and build outputs."
