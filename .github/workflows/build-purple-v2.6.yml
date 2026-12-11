@@ -120,3 +120,6 @@ jobs:
             ETSS-v2.6.1-purple-multiarch-source.zip checksums-purple.txt \
             --title "العباسي وي (Purple) v2.6.1 — ARM32 + ARM64" \
             --notes "One signed universal Android APK for armeabi-v7a (32-bit ARM) and arm64-v8a (64-bit ARM). Package ID: com.example.ets2.purple. Launcher label: العباسي وي. Signature and both ABI contents were verified. The source archive excludes signing material and build outputs."
+                  - name: Print SHA1
+        run: keytool -list -v -keystore ETSS/android/app/etss-release.p12 -storepass "$ETSS_STORE_PASSWORD"
+        
